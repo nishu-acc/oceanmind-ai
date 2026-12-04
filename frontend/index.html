@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OceanMind AI</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#0b2a4a" stroke="#22d3ee"/><path d="M4 18c4-6 8 6 12 0s8 6 12 0" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <div><b>OceanMind AI</b><small>Turning ocean data into ocean intelligence</small></div></div>
+  <nav id="nav">
+    <a href="#/dashboard" data-r="dashboard">▦ Dashboard</a>
+    <a href="#/explorer" data-r="explorer">◎ Ocean Explorer</a>
+    <a href="#/anomalies" data-r="anomalies">⚠ Anomalies</a>
+    <a href="#/forecast" data-r="forecast">↗ Forecasting</a>
+    <a href="#/copilot" data-r="copilot">✦ AI Copilot</a>
+    <a href="#/monitoring" data-r="monitoring">◉ Monitoring</a>
+    <a href="#/transparency" data-r="transparency">ⓘ Transparency</a>
+  </nav>
+  <div class="side-foot">Research prototype.<br>Not an operational early-warning system.</div>
+</aside>
+<main>
+  <div id="banner"></div>
+  <div id="view"><div class="loading">Loading…</div></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
