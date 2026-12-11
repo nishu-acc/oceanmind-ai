@@ -2,6 +2,9 @@
 const $ = (s, e = document) => e.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+const fmtMonth = s => { if (!s) return '—'; const d = new Date(String(s).slice(0, 10) + 'T00:00:00Z'); return isNaN(d) ? String(s).slice(0, 7) : d.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+const validCoord = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && lon >= -180 && lon <= 360;
 const n2 = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? '—' : Number(v).toFixed(d);
 const badge = (t, cls) => `<span class="badge b-${cls || t}">${esc(t)}</span>`;
 async function api(path, opts = {}) {
@@ -21,8 +24,8 @@ function killMap() { if (map) { map.remove(); map = null; } }
 function mkMap(id) {
   killMap();
   map = L.map(id, { preferCanvas: true, worldCopyJump: true }).setView([14, 72], 4);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 10,
-    attribution: '© OpenStreetMap contributors © CARTO' }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+    attribution: '© OpenStreetMap contributors' }).addTo(map);
   return map;
 }
 const dot = (lat, lon, color, r = 5, o = {}) => L.circleMarker([lat, lon], { radius: r, color, fillColor: color, fillOpacity: .75, weight: 1, ...o });
@@ -56,10 +59,10 @@ async function dashboard() {
   <div class="card"><h2>Recent alerts</h2><div id="al"></div></div></div>
   <div class="card" style="margin-top:14px"><h2>Observation coverage (profiles per month)</h2><div id="cov" class="chart sm"></div></div>`;
   const m = mkMap('m'), pts = [];
-  o.latest_positions.forEach(p => { dot(p.lat, p.lon, '#22d3ee', 4).bindPopup(`Float ${esc(p.wmo)}<br>${fmt(p.time)}`).addTo(m); pts.push([p.lat, p.lon]); });
+  o.latest_positions.forEach(p => { if (!validCoord(p.lat, p.lon)) return; dot(p.lat, p.lon, '#22d3ee', 4).bindPopup(`Float ${esc(p.wmo)}<br>${fmt(p.time)}`).addTo(m); pts.push([p.lat, p.lon]); });
   const seen = new Set();
-  an.items.forEach(a => { const key = a.profile_id; if (seen.has(key)) return; seen.add(key);
-    dot(a.lat, a.lon, '#f87171', 8).bindPopup(`<b>Potential anomaly</b><br>${a.parameter} ${a.deviation >= 0 ? '+' : ''}${n2(a.deviation)}<br><a href="#/anomaly/${a.id}">Open details</a>`).addTo(m); });
+  an.items.forEach(a => { const key = a.profile_id; if (seen.has(key) || !validCoord(a.lat, a.lon)) return; seen.add(key);
+    dot(a.lat, a.lon, '#f87171', 8).bindPopup(`<b>Potential anomaly</b><br>${a.parameter} ${a.deviation >= 0 ? '+' : ''}${n2(a.deviation)}<br><a href="#/anomaly/${a.id}">Open details</a>`).addTo(m); pts.push([a.lat, a.lon]); });
   if (pts.length) m.fitBounds(pts, { padding: [20, 20] });
   $('#al').innerHTML = al.items.length ? al.items.map(a => `<div style="margin-bottom:10px"><a href="#/anomaly/${a.anomaly_id}">Anomaly #${a.anomaly_id}</a> ${badge(a.severity)}<br><span class="sub" style="margin:0">${esc(a.region)} · ${esc(a.summary)}<br>${fmt(a.obs_time)}</span></div>`).join('') + '<a href="#/monitoring">All alerts →</a>' : '<div class="empty">No alerts yet.</div>';
   if (o.coverage.length) plot('cov', [{ x: o.coverage.map(c => c.month), y: o.coverage.map(c => c.profiles), type: 'bar', marker: { color: '#3b82f6' } }],
@@ -79,10 +82,11 @@ async function explorer() {
   const m = mkMap('m');
   async function load() {
     const q = new URLSearchParams({ limit: 2000 }); if ($('#rg').value) q.set('region', $('#rg').value); if ($('#dy').value) q.set('days', $('#dy').value);
-    const d = await api('/profiles?' + q); $('#cnt').textContent = `${d.items.length} of ${d.total} profiles shown`;
-    if (layer) layer.remove(); layer = L.layerGroup().addTo(m); const pts = [];
-    d.items.forEach(p => { const c = p.qc_status === 'invalid' ? '#64748b' : p.has_anomaly ? '#f87171' : '#22d3ee';
+    const d = await api('/profiles?' + q);
+    if (layer) layer.remove(); layer = L.layerGroup().addTo(m); const pts = []; let skipped = 0;
+    d.items.forEach(p => { if (!validCoord(p.lat, p.lon)) { skipped++; return; } const c = p.qc_status === 'invalid' ? '#64748b' : p.has_anomaly ? '#f87171' : '#22d3ee';
       dot(p.lat, p.lon, c, p.has_anomaly ? 7 : 4).on('click', () => pick(p.id)).bindTooltip(`Float ${esc(p.wmo)} · cycle ${p.cycle ?? '?'} · ${fmt(p.time)}`).addTo(layer); pts.push([p.lat, p.lon]); });
+    $('#cnt').textContent = `${pts.length} of ${d.total} profiles mapped` + (skipped ? ` (${skipped} invalid coordinates omitted)` : '');
     if (pts.length) m.fitBounds(pts, { padding: [20, 20] });
   }
   async function pick(id) { if (!sel.includes(id)) sel.push(id); if (sel.length > 4) sel.shift(); for (const i of sel) cache[i] ||= await api('/profiles/' + i); draw(); }
@@ -163,25 +167,52 @@ async function anomaly(id) {
 }
 
 /* ---------------- forecast ---------------- */
+const FORECAST_MODELS = {
+  persistence: { label: 'Persistence', desc: 'Carries forward the most recent monthly mean.' },
+  seasonal_climatology: { label: 'Seasonal climatology', desc: 'Historical average for each calendar month.' },
+  linear_trend_seasonal: { label: 'Linear trend + seasonal', desc: 'Linear long-term trend combined with an annual seasonal cycle.' }
+};
+
 async function forecast() {
   const r = await api('/regions');
-  view().innerHTML = `<h1>Forecasting</h1><p class="sub">Monthly regional mean, evaluated on a chronological hold-out. Shown only when the data supports it.</p>
+  view().innerHTML = `<h1>Forecasting</h1><p class="sub">Short-term statistical projections of monthly regional means by depth bin. Candidate models are compared on a chronological 6-month hold-out window and shown only when sufficient historical coverage exists.</p>
   <div class="card"><div class="bar"><label>Region<select id="fr">${r.regions.map(x => `<option>${esc(x.name)}</option>`).join('')}</select></label>
-  <label>Parameter<select id="fp"><option>temperature</option><option>salinity</option></select></label>
+  <label>Parameter<select id="fp"><option value="temperature">Temperature</option><option value="salinity">Salinity</option></select></label>
   <label>Depth bin<select id="fd">${r.depth_bins.map((d, i) => `<option value="${i}" ${i === 1 ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
   <label>Horizon (months)<input id="fh" type="number" min="1" max="12" value="6" style="width:90px"></label><button class="pri" id="go">Run forecast</button></div><div id="out"></div></div>`;
-  $('#go').onclick = async e => { e.target.disabled = true; $('#out').innerHTML = '<div class="loading">Fitting models…</div>';
-    try { const f = await api('/forecast', { method: 'POST', body: { region: $('#fr').value, parameter: $('#fp').value, depth_bin: +$('#fd').value, horizon: +$('#fh').value } });
+  async function runForecast() {
+    const btn = $('#go'); btn.disabled = true; $('#out').innerHTML = '<div class="loading">Fitting models…</div>';
+    try {
+      const f = await api('/forecast', { method: 'POST', body: { region: $('#fr').value, parameter: $('#fp').value, depth_bin: +$('#fd').value, horizon: +$('#fh').value } });
       if (!f.available) { $('#out').innerHTML = `<div class="note warn"><b>Forecast unavailable.</b> ${esc(f.reason)}</div>`; }
-      else { $('#out').innerHTML = `<div id="fc" class="chart"></div><div class="grid g2"><div><h2>Model evaluation (hold-out ${f.test_period[0]} → ${f.test_period[1]})</h2><table><thead><tr><th>Model</th><th>MAE</th><th>RMSE</th></tr></thead><tbody>${f.models.map(m => `<tr><td>${m.name} ${m.name === f.best_model ? badge('best', 'ok') : ''}</td><td>${n2(m.mae)}</td><td>${n2(m.rmse)}</td></tr>`).join('')}</tbody></table><p class="sub">Trained on ${f.train_period[0]} → ${f.train_period[1]}. Interval: ${esc(f.interval_note)}</p></div>
-        <div class="note warn"><b>Limitations</b><ul>${f.limitations.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>`;
+      else {
+        const bestInfo = FORECAST_MODELS[f.best_model] || { label: f.best_model, desc: '' };
+        const f0 = f.forecast[0], f1 = f.forecast[f.forecast.length - 1];
+        const half = f0.upper - f0.value;
+        $('#out').innerHTML = `<div class="note" style="margin-bottom:14px"><b>Selected model: ${esc(bestInfo.label)}</b> for <b>${esc(f.region)}</b> ${esc(f.parameter)} (${esc(f.depth_bin)}). Projected values span <b>${fmtMonth(f0.month)}</b> (${n2(f0.value)} ${esc(f.unit)}) to <b>${fmtMonth(f1.month)}</b> (${n2(f1.value)} ${esc(f.unit)}), with an approximate ±${n2(half)} ${esc(f.unit)} interval.</div>
+        <div id="fc" class="chart"></div>
+        <div class="grid g2" style="margin-top:14px">
+          <div>
+            <h2>Model evaluation (hold-out: ${fmtMonth(f.test_period[0])} – ${fmtMonth(f.test_period[1])})</h2>
+            <table><thead><tr><th>Model</th><th>MAE (${esc(f.unit)})</th><th>RMSE (${esc(f.unit)})</th></tr></thead>
+            <tbody>${f.models.map(m => { const info = FORECAST_MODELS[m.name] || { label: m.name, desc: '' }; return `<tr><td><b>${esc(info.label)}</b> ${m.name === f.best_model ? badge('best', 'ok') : ''}<br><span class="sub" style="margin:0;font-size:12px">${esc(info.desc)}</span></td><td>${n2(m.mae)}</td><td>${n2(m.rmse)}</td></tr>`; }).join('')}</tbody></table>
+            <p class="sub" style="margin:10px 0 0">Training window: ${fmtMonth(f.train_period[0])} – ${fmtMonth(f.train_period[1])} (${f.observed.length} valid months total). ${esc(f.interval_note)}</p>
+          </div>
+          <div class="note warn" style="align-self:start"><b>Methodological limitations</b><ul>${f.limitations.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>
+        </div>`;
         const o = f.observed, p = f.forecast;
-        plot('fc', [{ x: o.map(d => d.month), y: o.map(d => d.value), name: 'Observed (monthly mean)', line: { color: '#22d3ee' } },
+        plot('fc', [
+          { x: o.map(d => d.month), y: o.map(d => d.value), name: 'Observed monthly mean', line: { color: '#22d3ee' } },
           { x: p.map(d => d.month), y: p.map(d => d.upper), line: { width: 0 }, showlegend: false, hoverinfo: 'skip' },
           { x: p.map(d => d.month), y: p.map(d => d.lower), fill: 'tonexty', fillcolor: 'rgba(251,191,36,.2)', line: { width: 0 }, name: 'Approx. 95% interval' },
-          { x: p.map(d => d.month), y: p.map(d => d.value), name: `Forecast (${f.best_model})`, line: { color: '#fbbf24', dash: 'dash' }, mode: 'lines+markers' }],
-          lay({ yaxis: ax(`${f.parameter} (${f.unit}), ${f.depth_bin}`), xaxis: ax('') })); } }
-    catch (err) { $('#out').innerHTML = `<div class="err">${esc(err.message)}</div>`; } e.target.disabled = false; };
+          { x: p.map(d => d.month), y: p.map(d => d.value), name: `Forecast (${bestInfo.label})`, line: { color: '#fbbf24', dash: 'dash' }, mode: 'lines+markers' }
+        ], lay({ yaxis: ax(`${cap(f.parameter)} (${f.unit}) — ${f.depth_bin}`), xaxis: ax('Month') }));
+      }
+    } catch (err) { $('#out').innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+    btn.disabled = false;
+  }
+  $('#go').onclick = runForecast;
+  await runForecast();
 }
 
 /* ---------------- copilot ---------------- */

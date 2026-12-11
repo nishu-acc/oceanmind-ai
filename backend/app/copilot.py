@@ -175,7 +175,9 @@ def _template(intent, r, region):
             return f"A forecast is **unavailable**: {r['reason']}"
         f0, f1 = r["forecast"][0], r["forecast"][-1]
         best = next(m for m in r["models"] if m["name"] == r["best_model"])
-        return (f"Forecast for {r['region']} ({r['depth_bin']}, {r['parameter']}) using **{r['best_model']}** (hold-out MAE {best['mae']:.2f}, "
-                f"RMSE {best['rmse']:.2f} {r['unit']}): {f0['month']} → {f0['value']:.2f}, {f1['month']} → {f1['value']:.2f} {r['unit']} "
+        model_label = {"persistence": "Persistence", "seasonal_climatology": "Seasonal climatology",
+                       "linear_trend_seasonal": "Linear trend + seasonal"}.get(r["best_model"], r["best_model"])
+        return (f"Forecast for {r['region']} ({r['depth_bin']}, {r['parameter']}) using **{model_label}** (hold-out MAE {best['mae']:.2f}, "
+                f"RMSE {best['rmse']:.2f} {r['unit']}): {f0['month'][:7]} → {f0['value']:.2f}, {f1['month'][:7]} → {f1['value']:.2f} {r['unit']} "
                 f"(approx. interval ±{(f0['upper']-f0['value']):.2f}). {r['limitations'][2]}")
     return str(r)

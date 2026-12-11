@@ -120,7 +120,8 @@ def data_sources(db=Depends(get_db)):
     logs = db.query(IngestionLog).order_by(IngestionLog.id.desc()).limit(10).all()
     return {"sources": [
         {"name": "Argovis API v2", "role": "Primary real-data source (ARGO profiles)", "url": "https://argovis-api.colorado.edu",
-         "auth": "Free API key (x-argokey header)", "status": "adapter implemented, not live-tested in build sandbox",
+         "auth": "Free API key (x-argokey header)", "configured": bool(config.ARGOVIS_API_KEY),
+         "status": "configured" if config.ARGOVIS_API_KEY else "API key not configured",
          "license_note": "Check Argovis / ARGO data policy for attribution: 'These data were collected and made freely available by the International Argo Program.'"},
         {"name": "SYNTHETIC_SAMPLE", "role": "Offline development/demo data (NOT real observations)", "url": None,
          "auth": None, "status": "available", "license_note": "Generated locally by backend/app/ingestion/sample.py"}],

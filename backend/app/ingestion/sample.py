@@ -10,11 +10,51 @@ import numpy as np
 
 SOURCE = "SYNTHETIC_SAMPLE"
 LEVELS = [5, 10, 20, 30, 40, 50, 60, 75, 100, 125, 150, 175, 200, 250, 300, 400, 500, 600, 700, 800, 1000]
-CLUSTER = (12.0, 21.0, 58.0, 70.0)  # lat_min, lat_max, lon_min, lon_max where the anomaly is injected
+CLUSTER = (12.0, 19.5, 59.5, 69.0)  # lat_min, lat_max, lon_min, lon_max where the anomaly is injected
 REGION_DEF = {  # name: (bbox, surface salinity, tag)
     "AS": ((6.0, 24.0, 52.0, 76.0), 36.2, "Arabian Sea"),
     "BoB": ((6.0, 21.0, 82.0, 98.0), 33.6, "Bay of Bengal"),
 }
+# Offshore ocean polygons (lat, lon) keeping synthetic floats clear of coastlines and major islands.
+OCEAN_POLYGONS = {
+    "AS": [
+        (6.0, 53.0), (10.5, 53.5), (11.5, 55.5), (15.5, 55.5), (19.5, 59.5),
+        (22.5, 60.5), (24.0, 61.5), (24.0, 66.5), (22.0, 68.0), (20.0, 69.8),
+        (19.0, 71.8), (15.0, 73.2), (11.5, 74.8), (8.0, 76.0), (7.5, 74.2), (6.0, 72.0),
+    ],
+    "BoB": [
+        (6.0, 82.5), (9.5, 82.5), (10.5, 80.8), (13.5, 81.0), (15.5, 82.0),
+        (16.8, 83.8), (19.0, 86.0), (20.5, 88.0), (20.5, 91.5), (18.0, 93.2),
+        (14.5, 92.5), (14.0, 91.8), (6.0, 91.8),
+    ],
+}
+
+
+def _in_polygon(lat, lon, poly):
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        yi, xi = poly[i]
+        yj, xj = poly[j]
+        if ((yi > lat) != (yj > lat)) and (lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _in_bounds(lat, lon, poly, box):
+    return box[0] <= lat <= box[1] and box[2] <= lon <= box[3] and _in_polygon(lat, lon, poly)
+
+
+def _sample_ocean_point(rng, poly, box):
+    la0, la1, lo0, lo1 = box
+    for _ in range(500):
+        lat = float(rng.uniform(la0, la1))
+        lon = float(rng.uniform(lo0, lo1))
+        if _in_bounds(lat, lon, poly, box):
+            return lat, lon
+    raise RuntimeError(f"Failed to sample an ocean point inside box {box}")
 
 
 def _profile_values(p, doy, lat, sal_surf, off_t, off_s, rng):
@@ -30,17 +70,22 @@ def generate(seed=42, years=3, end=None, inject_anomaly=True):
     start = end - timedelta(days=365 * years)
     profiles = []
     for key, (bbox, sal_surf, _) in REGION_DEF.items():
-        la0, la1, lo0, lo1 = bbox
+        poly = OCEAN_POLYGONS[key]
         for i in range(12):
             in_cluster = key == "AS" and i < 5
             step = 0.08 if in_cluster else 0.25
-            lat = rng.uniform(CLUSTER[0] + 1, CLUSTER[1] - 1) if in_cluster else rng.uniform(la0, la1)
-            lon = rng.uniform(CLUSTER[2] + 1, CLUSTER[3] - 1) if in_cluster else rng.uniform(lo0, lo1)
+            box = (CLUSTER[0] + 0.5, CLUSTER[1] - 0.5, CLUSTER[2] + 0.5, CLUSTER[3] - 0.5) if in_cluster else bbox
+            walk_box = CLUSTER if in_cluster else bbox
+            lat, lon = _sample_ocean_point(rng, poly, box)
             t = start + timedelta(days=float(rng.uniform(0, 10)))
             cycle = 1
             while t <= end:
-                lat = float(np.clip(lat + rng.normal(0, step), CLUSTER[0] if in_cluster else la0, CLUSTER[1] if in_cluster else la1))
-                lon = float(np.clip(lon + rng.normal(0, step), CLUSTER[2] if in_cluster else lo0, CLUSTER[3] if in_cluster else lo1))
+                for _ in range(25):
+                    cand_lat = float(np.clip(lat + rng.normal(0, step), walk_box[0], walk_box[1]))
+                    cand_lon = float(np.clip(lon + rng.normal(0, step), walk_box[2], walk_box[3]))
+                    if _in_bounds(cand_lat, cand_lon, poly, walk_box):
+                        lat, lon = cand_lat, cand_lon
+                        break
                 off_t, off_s = rng.normal(0, 0.35), rng.normal(0, 0.05)
                 injected = (inject_anomaly and key == "AS" and (end - t).days < 28
                             and CLUSTER[0] <= lat <= CLUSTER[1] and CLUSTER[2] <= lon <= CLUSTER[3])

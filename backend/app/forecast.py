@@ -49,8 +49,9 @@ def run(db, region, bbox, parameter="temperature", bin_idx=1, horizon=6):
             "unit": config.UNITS[parameter]}
     s = monthly_series(db, bbox, parameter, bin_idx)
     if len(s) < MIN_MONTHS:
-        return {**base, "available": False, "reason": f"Only {len(s)} months with >= {MIN_POINTS_PER_MONTH} profiles; "
-                f"need >= {MIN_MONTHS} for a chronological train/test evaluation."}
+        return {**base, "available": False,
+                "reason": f"Only {len(s)} valid months meet the minimum of {MIN_POINTS_PER_MONTH} profiles per month; "
+                          f"at least {MIN_MONTHS} months are required for chronological train/test evaluation."}
     train, test = s.iloc[:-TEST_MONTHS], s.iloc[-TEST_MONTHS:]
     models = []
     for name in ("persistence", "seasonal_climatology", "linear_trend_seasonal"):
@@ -67,8 +68,8 @@ def run(db, region, bbox, parameter="temperature", bin_idx=1, horizon=6):
             "observed": [{"month": str(i.date()), "value": float(v), "n": int(n)} for i, v, n in zip(s.index, s["mean"], s["count"])],
             "forecast": [{"month": str(i.date()), "value": float(v), "lower": float(v - half), "upper": float(v + half)}
                          for i, v in zip(future, fc)],
-            "interval_note": "±1.96 × hold-out RMSE; approximate, assumes similar error behaviour in the future.",
-            "limitations": ["Monthly means of sparse, irregular float data - not a continuous time series.",
-                            "Hold-out is only 6 months; metrics are noisy.",
-                            "Short statistical projection, NOT a climate prediction.",
-                            "Recent anomalous profiles are part of the series and influence the fit."]}
+            "interval_note": "Approximate 95% interval (±1.96 × hold-out RMSE), assuming future forecast errors behave similarly to the hold-out period.",
+            "limitations": ["Based on monthly means of sparse, irregular float profiles rather than a continuous time series.",
+                            "Evaluation uses a short 6-month chronological hold-out, so accuracy metrics carry sampling noise.",
+                            "Intended as a short-term statistical projection, not a physical ocean or climate forecast.",
+                            "Recent anomalous observations remain in the monthly averages and can influence the fitted trajectory."]}
